@@ -31,11 +31,6 @@ function level(percent: number): 'success' | 'warning' | 'error' {
   return percent >= 80 ? 'error' : percent >= 50 ? 'warning' : 'success'
 }
 
-function meter(percent: number, width: number): [string, string] {
-  const full = Math.round((Math.min(100, Math.max(0, percent)) / 100) * width)
-  return ['━'.repeat(full), '━'.repeat(width - full)]
-}
-
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     const u = await $.session.usage()
@@ -75,83 +70,66 @@ export const register: Register = on => {
     const t = await read($, now)
     const open = await read($, isOpen)
     const { Box, Button, Text } = $.ui.resolve(e)
+    const isTerminal = e.surface === 'terminal'
 
     const cache = u.promptCache
     const cacheLeft = cache?.expiresAt !== undefined ? cache.expiresAt - t : 0
     const isWarm = cache?.isWarm === true && cacheLeft > 0
     const pct = u.context.percent ?? 0
-    const fiveHour = u.rateLimits.find(x => x.kind === 'five_hour')
-    const week = u.rateLimits.find(x => x.kind === 'seven_day')
 
-    const Meter = (p: { percent: number; width: number }) => {
-      const [filled, empty] = meter(p.percent, p.width)
-      return (
-        <Text>
-          <Text color={level(p.percent)}>{filled}</Text>
-          <Text color="subtle">{empty}</Text>
-        </Text>
-      )
-    }
+    // Barra a pillola: Box colorati sulle superfici grafiche, caratteri nel terminale.
+    const BAR = 9
+    const filled = Math.max(pct > 0 ? 1 : 0, Math.round((Math.min(100, pct) / 100) * BAR))
+    const bar = isTerminal ? (
+      <Text>
+        <Text color={level(pct)}>{'━'.repeat(filled)}</Text>
+        <Text color="subtle">{'━'.repeat(BAR - filled)}</Text>
+      </Text>
+    ) : (
+      <Box flexDirection="row" width={BAR} height={1} backgroundColor="subtle">
+        <Box width={filled} height={1} backgroundColor={level(pct)} />
+      </Box>
+    )
 
-    const Limit = (p: { name: string; limit: typeof fiveHour }) => {
-      if (!p.limit) return null
-      const used = Math.round(p.limit.percentUsed)
+    const Sep = () => <Text color="subtle">│</Text>
+
+    const limit = (kind: string, name: string) => {
+      const r = u.rateLimits.find(x => x.kind === kind)
+      if (!r) return null
+      const used = Math.round(r.percentUsed)
       return (
-        <Box flexDirection="row" columnGap={1} alignItems="center">
-          <Text dimColor>{p.name}</Text>
-          <Meter percent={used} width={6} />
-          <Text bold tabular color={level(used)}>
-            {used}%
+        <Box key={kind} flexDirection="row" columnGap={1} alignItems="center">
+          <Sep />
+          <Text>
+            {name} <Text color={used >= 80 ? 'error' : used >= 50 ? 'warning' : 'text'}>{used}%</Text>
+            {r.resetsAt ? <Text dimColor> ↻{span(Date.parse(r.resetsAt) - t)}</Text> : null}
           </Text>
-          {p.limit.resetsAt ? (
-            <Text dimColor tabular>
-              ↻{span(Date.parse(p.limit.resetsAt) - t)}
-            </Text>
-          ) : null}
         </Box>
       )
     }
 
     return (
       <Box flexDirection="column" rowGap={1}>
-        <Box
-          flexDirection="row"
-          flexWrap="wrap"
-          justifyContent="space-between"
-          alignItems="center"
-          columnGap={2}
-        >
-          <Box flexDirection="row" flexWrap="wrap" alignItems="center" columnGap={3}>
-            <Box flexDirection="row" columnGap={1}>
-              <Text color={isWarm ? 'success' : 'inactive'}>●</Text>
-              <Text dimColor>cache</Text>
-              <Text bold tabular color={isWarm ? 'success' : 'inactive'}>
-                {isWarm ? span(cacheLeft) : 'fredda'}
-              </Text>
-            </Box>
-            <Box flexDirection="row" columnGap={1} alignItems="center">
-              <Text dimColor>contesto</Text>
-              <Text bold tabular>
-                {u.context.tokens !== undefined ? tokens(u.context.tokens) : '–'}
-              </Text>
-              <Meter percent={pct} width={10} />
-              <Text bold tabular color={level(pct)}>
-                {pct}%
-              </Text>
-            </Box>
-            <Limit name="5h" limit={fiveHour} />
-            <Limit name="settimana" limit={week} />
+        <Box flexDirection="row" justifyContent="space-between" alignItems="center" columnGap={2}>
+          <Box flexDirection="row" flexWrap="wrap" alignItems="center" columnGap={1}>
+            <Text color={isWarm ? 'success' : 'inactive'}>
+              ● cache {isWarm ? span(cacheLeft) : 'fredda'}
+            </Text>
+            <Sep />
+            <Text>
+              contesto {u.context.tokens !== undefined ? tokens(u.context.tokens) : '–'} {pct}%
+            </Text>
+            {bar}
+            {limit('five_hour', '5h')}
+            {limit('seven_day', 'settimana')}
             {u.cost ? (
-              <Box flexDirection="row" columnGap={1}>
-                <Text dimColor>costo API</Text>
-                <Text bold tabular>
-                  ${u.cost.usd.toFixed(2)}
-                  {u.cost.hasUnknownPrice ? '*' : ''}
-                </Text>
+              <Box flexDirection="row" columnGap={1} alignItems="center">
+                <Sep />
+                <Text>costo API ${u.cost.usd.toFixed(2)}</Text>
               </Box>
             ) : null}
           </Box>
-          <Box flexDirection="row" columnGap={1}>
+          <Box flexDirection="column" alignItems="flex-end">
             <Button
               key="handoff"
               label="handoff"
@@ -163,48 +141,31 @@ export const register: Register = on => {
               key="dettagli"
               label={open ? 'chiudi' : 'dettagli'}
               hotkey="d"
-              variant="secondary"
+              plain
+              dimColor
               onPress={() => update($, isOpen, v => !v)}
             />
           </Box>
         </Box>
         {open ? (
-          <Box
-            flexDirection="column"
-            borderStyle="round"
-            borderColor="subtle"
-            paddingX={1}
-          >
-            <Box flexDirection="row" columnGap={1}>
-              <Text dimColor>Contesto </Text>
-              <Text tabular>
-                {u.context.tokens?.toLocaleString('it-IT') ?? '–'} di{' '}
-                {u.context.window.toLocaleString('it-IT')} token
-              </Text>
-            </Box>
-            <Box flexDirection="row" columnGap={1}>
-              <Text dimColor>Cache    </Text>
-              <Text>
-                {isWarm ? `calda, scade tra ${span(cacheLeft)}` : 'fredda'}
-                {cache?.recacheTokens !== undefined
-                  ? ` · se scade si riscrivono ${tokens(cache.recacheTokens)} token`
-                  : ''}
-              </Text>
-            </Box>
-            {u.rateLimits.map(r => (
-              <Box key={r.kind} flexDirection="row" columnGap={1}>
-                <Text dimColor>
-                  {r.kind === 'five_hour' ? '5 ore    ' : r.kind === 'seven_day' ? 'Settimana' : r.kind}
-                </Text>
-                <Text tabular>
-                  {r.percentUsed}% usato
-                  {r.resetsAt ? ` · reset ${new Date(r.resetsAt).toLocaleString('it-IT')}` : ''}
-                </Text>
-              </Box>
-            ))}
-            <Text dimColor italic>
-              Il costo è una stima locale a prezzo di listino, non la fattura.
+          <Box flexDirection="column" borderStyle="round" borderColor="subtle" paddingX={1}>
+            <Text>
+              <Text dimColor>Contesto   </Text>
+              {u.context.tokens?.toLocaleString('it-IT') ?? '–'} di {u.context.window.toLocaleString('it-IT')} token
             </Text>
+            <Text>
+              <Text dimColor>Cache      </Text>
+              {isWarm ? `calda, scade tra ${span(cacheLeft)}` : 'fredda'}
+              {cache?.recacheTokens !== undefined ? ` · se scade si riscrivono ${tokens(cache.recacheTokens)} token` : ''}
+            </Text>
+            {u.rateLimits.map(r => (
+              <Text key={r.kind}>
+                <Text dimColor>{r.kind === 'five_hour' ? '5 ore      ' : r.kind === 'seven_day' ? 'Settimana  ' : `${r.kind} `}</Text>
+                {r.percentUsed}% usato
+                {r.resetsAt ? ` · reset ${new Date(r.resetsAt).toLocaleString('it-IT', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : ''}
+              </Text>
+            ))}
+            <Text dimColor>Il costo è una stima locale, non la fattura.</Text>
           </Box>
         ) : null}
       </Box>
