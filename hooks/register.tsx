@@ -77,33 +77,55 @@ export const register: Register = on => {
     const isWarm = cache?.isWarm === true && cacheLeft > 0
     const pct = u.context.percent ?? 0
 
-    // Barra a pillola: Box colorati sulle superfici grafiche, caratteri nel terminale.
-    const BAR = 9
-    const filled = Math.max(pct > 0 ? 1 : 0, Math.round((Math.min(100, pct) / 100) * BAR))
-    const bar = isTerminal ? (
-      <Text>
-        <Text color={level(pct)}>{'━'.repeat(filled)}</Text>
-        <Text color="subtle">{'━'.repeat(BAR - filled)}</Text>
-      </Text>
-    ) : (
-      <Box flexDirection="row" width={BAR} height={1} backgroundColor="subtle">
-        <Box width={filled} height={1} backgroundColor={level(pct)} />
+    // Mini barra a pillola: Box colorati sulle superfici grafiche, caratteri nel terminale.
+    const Bar = (p: { percent: number; width: number }) => {
+      const v = Math.min(100, Math.max(0, p.percent))
+      const filled = Math.max(v > 0 ? 1 : 0, Math.round((v / 100) * p.width))
+      return isTerminal ? (
+        <Text>
+          <Text color={level(v)}>{'━'.repeat(filled)}</Text>
+          <Text color="subtle">{'━'.repeat(p.width - filled)}</Text>
+        </Text>
+      ) : (
+        <Box flexDirection="row" width={p.width} height={1} backgroundColor="subtle">
+          <Box width={filled} height={1} backgroundColor={level(v)} />
+        </Box>
+      )
+    }
+
+    const Sep = () => <Text color="subtle"> · </Text>
+
+    // Una voce: etichetta attenuata, valore in evidenza, barra e nota facoltative.
+    const Metric = (p: { label: string; value: string; percent?: number; width?: number; note?: string; color?: string }) => (
+      <Box flexDirection="row" columnGap={1} alignItems="center">
+        <Text dimColor>{p.label}</Text>
+        <Text weight="medium" tabular color={p.color}>
+          {p.value}
+        </Text>
+        {p.percent !== undefined ? <Bar percent={p.percent} width={p.width ?? 6} /> : null}
+        {p.note ? (
+          <Text dimColor tabular size="footnote">
+            {p.note}
+          </Text>
+        ) : null}
       </Box>
     )
-
-    const Sep = () => <Text color="subtle">│</Text>
 
     const limit = (kind: string, name: string) => {
       const r = u.rateLimits.find(x => x.kind === kind)
       if (!r) return null
       const used = Math.round(r.percentUsed)
       return (
-        <Box key={kind} flexDirection="row" columnGap={1} alignItems="center">
+        <Box key={kind} flexDirection="row" alignItems="center">
           <Sep />
-          <Text>
-            {name} <Text color={used >= 80 ? 'error' : used >= 50 ? 'warning' : 'text'}>{used}%</Text>
-            {r.resetsAt ? <Text dimColor> ↻{span(Date.parse(r.resetsAt) - t)}</Text> : null}
-          </Text>
+          <Metric
+            label={name}
+            value={`${used}%`}
+            percent={used}
+            width={5}
+            color={used >= 80 ? 'error' : used >= 50 ? 'warning' : undefined}
+            note={r.resetsAt ? `↻ ${span(Date.parse(r.resetsAt) - t)}` : undefined}
+          />
         </Box>
       )
     }
@@ -111,21 +133,29 @@ export const register: Register = on => {
     return (
       <Box flexDirection="column" rowGap={1}>
         <Box flexDirection="row" justifyContent="space-between" alignItems="center" columnGap={2}>
-          <Box flexDirection="row" flexWrap="wrap" alignItems="center" columnGap={1}>
-            <Text color={isWarm ? 'success' : 'inactive'}>
-              ● cache {isWarm ? span(cacheLeft) : 'fredda'}
-            </Text>
+          <Box flexDirection="row" flexWrap="wrap" alignItems="center">
+            <Box flexDirection="row" columnGap={1} alignItems="center">
+              <Text color={isWarm ? 'success' : 'inactive'}>●</Text>
+              <Text dimColor>cache</Text>
+              <Text weight="medium" tabular color={isWarm ? 'success' : 'inactive'}>
+                {isWarm ? span(cacheLeft) : 'fredda'}
+              </Text>
+            </Box>
             <Sep />
-            <Text>
-              contesto {u.context.tokens !== undefined ? tokens(u.context.tokens) : '–'} {pct}%
-            </Text>
-            {bar}
+            <Metric
+              label="contesto"
+              value={`${pct}%`}
+              percent={pct}
+              width={9}
+              color={pct >= 80 ? 'error' : pct >= 50 ? 'warning' : undefined}
+              note={u.context.tokens !== undefined ? tokens(u.context.tokens) : undefined}
+            />
             {limit('five_hour', '5h')}
             {limit('seven_day', 'settimana')}
             {u.cost ? (
-              <Box flexDirection="row" columnGap={1} alignItems="center">
+              <Box flexDirection="row" alignItems="center">
                 <Sep />
-                <Text>costo API ${u.cost.usd.toFixed(2)}</Text>
+                <Metric label="costo" value={`$${u.cost.usd.toFixed(2)}`} />
               </Box>
             ) : null}
           </Box>
