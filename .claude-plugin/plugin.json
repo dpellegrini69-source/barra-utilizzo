@@ -1,0 +1,1 @@
+{ "name": "barra-utilizzo", "version": "0.1.0", "description": "Banda sopra la chat: cache, contesto, limiti 5h/settimana e costo API, con handoff e dettagli", "author": { "name": "Davide" }, "license": "MIT", "types": "./types/index.d.ts" }
