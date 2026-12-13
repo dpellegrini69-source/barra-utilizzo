@@ -2,6 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { Register } from 'claude-code'
 
 import type { Snapshot } from '../types'
+import { bandSvg } from './svg'
 
 const usage = atom({ plugin: 'barra-utilizzo', key: 'usage' } as const, null)
 const now = atom({ plugin: 'barra-utilizzo', key: 'now' } as const, 0)
@@ -130,6 +131,80 @@ export const register: Register = on => {
       )
     }
 
+    const buttons = (
+      <Box flexDirection="column" alignItems="flex-end">
+        <Button
+          key="handoff"
+          label="handoff"
+          hotkey="h"
+          variant="primary"
+          onPress={() => $.prompt.submit({ text: HANDOFF, asUser: true })}
+        />
+        <Button
+          key="dettagli"
+          label={open ? 'chiudi' : 'dettagli'}
+          hotkey="d"
+          plain
+          dimColor
+          onPress={() => update($, isOpen, v => !v)}
+        />
+      </Box>
+    )
+    const details = open ? (
+  <Box flexDirection="column" borderStyle="round" borderColor="subtle" paddingX={1}>
+    <Text>
+      <Text dimColor>Contesto   </Text>
+      {u.context.tokens?.toLocaleString('it-IT') ?? '–'} di {u.context.window.toLocaleString('it-IT')} token
+    </Text>
+    <Text>
+      <Text dimColor>Cache      </Text>
+      {isWarm ? `calda, scade tra ${span(cacheLeft)}` : 'fredda'}
+      {cache?.recacheTokens !== undefined ? ` · se scade si riscrivono ${tokens(cache.recacheTokens)} token` : ''}
+    </Text>
+    {u.rateLimits.map(r => (
+      <Text key={r.kind}>
+        <Text dimColor>{r.kind === 'five_hour' ? '5 ore      ' : r.kind === 'seven_day' ? 'Settimana  ' : `${r.kind} `}</Text>
+        {r.percentUsed}% usato
+        {r.resetsAt ? ` · reset ${new Date(r.resetsAt).toLocaleString('it-IT', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : ''}
+      </Text>
+    ))}
+    <Text dimColor>Il costo è una stima locale, non la fattura.</Text>
+  </Box>
+) : null
+
+    if (e.surface !== 'terminal') {
+      const { Svg } = $.ui.resolve(e)
+      const limitData = u.rateLimits
+        .filter(r => r.kind === 'five_hour' || r.kind === 'seven_day')
+        .map(r => ({
+          name: r.kind === 'five_hour' ? '5h' : 'settimana',
+          percent: r.percentUsed,
+          reset: r.resetsAt ? span(Date.parse(r.resetsAt) - t) : undefined,
+        }))
+      const g = bandSvg({
+        cache: { isWarm, label: isWarm ? span(cacheLeft) : 'fredda' },
+        context: {
+          percent: pct,
+          tokens: u.context.tokens !== undefined ? tokens(u.context.tokens) : undefined,
+        },
+        limits: limitData,
+        cost: u.cost ? `$${u.cost.usd.toFixed(2)}` : undefined,
+      })
+      const alt =
+        `cache ${isWarm ? span(cacheLeft) : 'fredda'}, contesto ${pct}%, ` +
+        limitData.map(l => `${l.name} ${Math.round(l.percent)}%`).join(', ') +
+        (u.cost ? `, costo $${u.cost.usd.toFixed(2)}` : '')
+      return (
+        <Box flexDirection="column" rowGap={1}>
+          <Box flexDirection="row" justifyContent="space-between" alignItems="center" columnGap={2}>
+            <Svg source={g.source} alt={alt} width={g.width} height={g.height} />
+            {buttons}
+          </Box>
+          {details}
+        </Box>
+      )
+    }
+
     return (
       <Box flexDirection="column" rowGap={1}>
         <Box flexDirection="row" justifyContent="space-between" alignItems="center" columnGap={2}>
@@ -159,45 +234,9 @@ export const register: Register = on => {
               </Box>
             ) : null}
           </Box>
-          <Box flexDirection="column" alignItems="flex-end">
-            <Button
-              key="handoff"
-              label="handoff"
-              hotkey="h"
-              variant="primary"
-              onPress={() => $.prompt.submit({ text: HANDOFF, asUser: true })}
-            />
-            <Button
-              key="dettagli"
-              label={open ? 'chiudi' : 'dettagli'}
-              hotkey="d"
-              plain
-              dimColor
-              onPress={() => update($, isOpen, v => !v)}
-            />
-          </Box>
+          {buttons}
         </Box>
-        {open ? (
-          <Box flexDirection="column" borderStyle="round" borderColor="subtle" paddingX={1}>
-            <Text>
-              <Text dimColor>Contesto   </Text>
-              {u.context.tokens?.toLocaleString('it-IT') ?? '–'} di {u.context.window.toLocaleString('it-IT')} token
-            </Text>
-            <Text>
-              <Text dimColor>Cache      </Text>
-              {isWarm ? `calda, scade tra ${span(cacheLeft)}` : 'fredda'}
-              {cache?.recacheTokens !== undefined ? ` · se scade si riscrivono ${tokens(cache.recacheTokens)} token` : ''}
-            </Text>
-            {u.rateLimits.map(r => (
-              <Text key={r.kind}>
-                <Text dimColor>{r.kind === 'five_hour' ? '5 ore      ' : r.kind === 'seven_day' ? 'Settimana  ' : `${r.kind} `}</Text>
-                {r.percentUsed}% usato
-                {r.resetsAt ? ` · reset ${new Date(r.resetsAt).toLocaleString('it-IT', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : ''}
-              </Text>
-            ))}
-            <Text dimColor>Il costo è una stima locale, non la fattura.</Text>
-          </Box>
-        ) : null}
+        {details}
       </Box>
     )
   })

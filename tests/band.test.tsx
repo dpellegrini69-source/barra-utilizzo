@@ -24,6 +24,11 @@ test('la banda si disegna su ogni superficie', async ($, on) => {
     expect(tree).toBeTruthy()
     const texts = (await ui.findAll({ type: 'Text' })).map(t => t.text).join(' ')
     console.log(surface, '=>', texts)
+    if (surface !== 'terminal') {
+      const svg = await ui.find({ type: 'Svg' })
+      expect(svg).toBeTruthy()
+      console.log(surface, 'svg presente')
+    }
     await ui.press({ key: 'dettagli' })
     const after = (await ui.findAll({ type: 'Text' })).length
     console.log(surface, 'testi dopo dettagli:', after)
